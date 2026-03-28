@@ -19,6 +19,8 @@ const el = {
     latencyDisplay: document.getElementById("latency-display"),
     steeringBarFill: document.getElementById("steering-bar-fill"),
     steeringValue: document.getElementById("steering-value"),
+    steeringWheel: document.getElementById("steering-wheel"),
+    wheelIndicator: document.getElementById("wheel-indicator"),
     btnCalibrate: document.getElementById("btn-calibrate"),
     calibrationStatus: document.getElementById("calibration-status"),
     sensitivitySlider: document.getElementById("sensitivity-slider"),
@@ -30,6 +32,20 @@ const el = {
     debugCalibrated: document.getElementById("debug-calibrated"),
     debugFiltered: document.getElementById("debug-filtered"),
 };
+
+// --- Landscape Lock ---
+async function enterLandscapeMode() {
+    try {
+        await document.documentElement.requestFullscreen();
+    } catch (e) { /* fullscreen optional */ }
+    try {
+        await screen.orientation.lock("landscape");
+    } catch (e) { /* orientation lock optional */ }
+}
+
+function isLandscape() {
+    return window.innerWidth > window.innerHeight;
+}
 
 // --- WebSocket ---
 const RECONNECT_DELAYS = [500, 1000, 2000, 4000, 8000];
@@ -141,19 +157,28 @@ function processSteeringLocally(rawGamma) {
 function updateSteeringUI(axisValue) {
     el.steeringValue.textContent = axisValue.toFixed(2);
 
+    // Steering bar
     const barWidth = Math.abs(axisValue) * 50;
     const barLeft = axisValue < 0 ? 50 - barWidth : 50;
     el.steeringBarFill.style.left = `${barLeft}%`;
     el.steeringBarFill.style.width = `${barWidth}%`;
 
+    // Wheel indicator rotation (max ±90 degrees visual)
+    const rotDeg = axisValue * 90;
+    el.wheelIndicator.style.transform = `rotate(${rotDeg}deg)`;
+
+    // Color coding: bar + wheel border
     const intensity = Math.abs(axisValue);
+    let color, cls;
     if (intensity > 0.8) {
-        el.steeringBarFill.style.background = "#ef4444";
+        color = "#ef4444"; cls = "hard";
     } else if (intensity > 0.5) {
-        el.steeringBarFill.style.background = "#f59e0b";
+        color = "#f59e0b"; cls = "medium";
     } else {
-        el.steeringBarFill.style.background = "#3b82f6";
+        color = "#3b82f6"; cls = "gentle";
     }
+    el.steeringBarFill.style.background = color;
+    el.steeringWheel.className = cls;
 }
 
 let lastSendTime = 0;
@@ -164,7 +189,12 @@ let sensorMethod = "none";
 function handleOrientationData(gamma, beta, alpha) {
     try {
         orientationEventCount++;
-        const { axisValue, filteredAngle } = processSteeringLocally(gamma);
+
+        // CRITICAL: In landscape, beta is the steering axis (left/right tilt)
+        // In portrait, gamma is the steering axis
+        const steerAngle = isLandscape() ? beta : gamma;
+
+        const { axisValue, filteredAngle } = processSteeringLocally(steerAngle);
         updateSteeringUI(axisValue);
 
         const now = performance.now();
@@ -178,9 +208,10 @@ function handleOrientationData(gamma, beta, alpha) {
             });
         }
 
-        lastRawGamma = gamma;
-        el.debugRaw.textContent = `#${orientationEventCount} [${sensorMethod}] g=${gamma.toFixed(1)} b=${beta.toFixed(1)} a=${alpha.toFixed(1)}`;
-        el.debugCalibrated.textContent = `Cal: ${(gamma - state.calibrationOffset).toFixed(1)}`;
+        lastRawGamma = steerAngle;
+        const mode = isLandscape() ? "LAND" : "PORT";
+        el.debugRaw.textContent = `#${orientationEventCount} [${sensorMethod}/${mode}] steer=${steerAngle.toFixed(1)} g=${gamma.toFixed(1)} b=${beta.toFixed(1)}`;
+        el.debugCalibrated.textContent = `Cal: ${(steerAngle - state.calibrationOffset).toFixed(1)}`;
         el.debugFiltered.textContent = `Filt: ${filteredAngle.toFixed(1)} -> Axis: ${axisValue.toFixed(3)}`;
     } catch (err) {
         el.debugRaw.textContent = `ERROR: ${err.message}`;
@@ -323,6 +354,9 @@ let sensorsStarted = false;
 async function startSensors() {
     if (sensorsStarted) return;
     sensorsStarted = true;
+
+    // Try to lock to landscape + fullscreen
+    await enterLandscapeMode();
 
     el.calibrationStatus.textContent = "Starting sensors...";
     el.debugRaw.textContent = `Secure: ${window.isSecureContext} | DevOrientation: ${"DeviceOrientationEvent" in window} | Gyroscope: ${"Gyroscope" in window}`;

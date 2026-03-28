@@ -2,51 +2,60 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Steering Controller</title>
     <link rel="stylesheet" href="/static/phone/style.css">
 </head>
 <body>
     <div id="app">
+        <!-- Status Bar (top strip) -->
         <div id="status-bar">
             <span id="connection-status" class="disconnected">Disconnected</span>
+            <span id="calibration-status">Tap CALIBRATE to start</span>
             <span id="latency-display">--ms</span>
         </div>
 
-        <div id="steering-section">
-            <div id="steering-label">STEERING</div>
-            <div id="steering-bar-container">
-                <div id="steering-bar-center"></div>
-                <div id="steering-bar-fill"></div>
-            </div>
-            <div id="steering-value">0.00</div>
-        </div>
-
-        <div id="calibration-section">
-            <button id="btn-calibrate" class="control-btn calibrate-btn">CALIBRATE</button>
-            <span id="calibration-status">Not calibrated</span>
-        </div>
-
-        <div id="sensitivity-section">
-            <label for="sensitivity-slider">Sensitivity</label>
-            <input type="range" id="sensitivity-slider" min="0.1" max="2.0" step="0.1" value="1.0">
-            <span id="sensitivity-value">1.0</span>
-        </div>
-
-        <div id="buttons-section">
-            <div id="buttons-row-top">
+        <!-- Main 3-column layout: Left buttons | Center steering | Right buttons -->
+        <div id="main-area">
+            <!-- LEFT: Gas + Brake (left thumb) -->
+            <div id="left-controls">
                 <button id="btn-gas" class="drive-btn gas-btn">GAS</button>
-            </div>
-            <div id="buttons-row-bottom">
                 <button id="btn-brake" class="drive-btn brake-btn">BRAKE</button>
+            </div>
+
+            <!-- CENTER: Steering wheel visual + info -->
+            <div id="center-display">
+                <div id="steering-wheel">
+                    <div id="wheel-indicator"></div>
+                    <div id="wheel-center"></div>
+                </div>
+                <div id="steering-value">0.00</div>
+                <div id="steering-bar-container">
+                    <div id="steering-bar-center"></div>
+                    <div id="steering-bar-fill"></div>
+                </div>
+                <!-- Calibrate + Sensitivity -->
+                <div id="center-controls">
+                    <button id="btn-calibrate" class="control-btn calibrate-btn">START SENSORS</button>
+                    <div id="sensitivity-row">
+                        <label for="sensitivity-slider">Sens</label>
+                        <input type="range" id="sensitivity-slider" min="0.1" max="2.0" step="0.1" value="1.0">
+                        <span id="sensitivity-value">1.0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT: Handbrake (right thumb) -->
+            <div id="right-controls">
                 <button id="btn-handbrake" class="drive-btn handbrake-btn">HB</button>
             </div>
         </div>
 
+        <!-- Debug strip (bottom) -->
         <div id="debug-section">
-            <div id="debug-raw">Raw: a=0 b=0 g=0</div>
-            <div id="debug-calibrated">Cal: 0</div>
-            <div id="debug-filtered">Filt: 0</div>
+            <div id="debug-raw">--</div>
+            <div id="debug-calibrated">--</div>
+            <div id="debug-filtered">--</div>
         </div>
     </div>
 
