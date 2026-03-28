@@ -6,7 +6,7 @@ const state = {
     connected: false,
     calibrationOffset: 0,
     isCalibrated: false,
-    sensitivity: 0.7,
+    sensitivity: 0.55,
     previousFilteredGamma: null,
     latencyMs: null,
     pingInterval: null,
@@ -128,11 +128,11 @@ el.sensitivitySlider.addEventListener("input", (e) => {
 });
 
 // --- Gyroscope ---
-// Sports car feel: 65° tilt for full lock, progressive curve, smooth filter
-const FILTER_ALPHA = 0.15;        // Lower = smoother (was 0.3, now heavier smoothing)
-const DEAD_ZONE = 0.03;           // Smaller dead zone for precision (was 0.05)
-const MAX_ANGLE = 65.0;           // Degrees of tilt for full lock (was 45, now sports car range)
-const STEERING_EXPONENT = 2.0;    // Progressive curve: 2.0 = quadratic (gentle center, responsive extremes)
+// Road car feel (Swift Dzire style): smooth power steering, forgiving, comfort-oriented
+const FILTER_ALPHA = 0.08;        // Heavy smoothing — mimics hydraulic power steering damping
+const DEAD_ZONE = 0.06;           // Wider dead zone — road cars have play/slack near center
+const MAX_ANGLE = 80.0;           // Need more tilt for full lock — like a real road car's wide steering ratio
+const STEERING_EXPONENT = 1.6;    // Mild curve — road cars are fairly linear, not as aggressive as sports cars
 
 function applyProgressiveCurve(value, exponent) {
     // Preserve sign, apply power curve to magnitude
