@@ -6,7 +6,7 @@ const state = {
     connected: false,
     calibrationOffset: 0,
     isCalibrated: false,
-    sensitivity: 1.0,
+    sensitivity: 0.7,
     previousFilteredGamma: null,
     latencyMs: null,
     pingInterval: null,
@@ -124,16 +124,26 @@ function stopPingLoop() {
 // --- Sensitivity ---
 el.sensitivitySlider.addEventListener("input", (e) => {
     state.sensitivity = parseFloat(e.target.value);
-    el.sensitivityValue.textContent = state.sensitivity.toFixed(1);
+    el.sensitivityValue.textContent = state.sensitivity.toFixed(2);
 });
 
 // --- Gyroscope ---
-const FILTER_ALPHA = 0.3;
-const DEAD_ZONE = 0.05;
-const MAX_ANGLE = 45.0;
+// Sports car feel: 65° tilt for full lock, progressive curve, smooth filter
+const FILTER_ALPHA = 0.15;        // Lower = smoother (was 0.3, now heavier smoothing)
+const DEAD_ZONE = 0.03;           // Smaller dead zone for precision (was 0.05)
+const MAX_ANGLE = 65.0;           // Degrees of tilt for full lock (was 45, now sports car range)
+const STEERING_EXPONENT = 2.0;    // Progressive curve: 2.0 = quadratic (gentle center, responsive extremes)
 
-function processSteeringLocally(rawGamma) {
-    const calibrated = rawGamma - state.calibrationOffset;
+function applyProgressiveCurve(value, exponent) {
+    // Preserve sign, apply power curve to magnitude
+    // input 0.1 → output 0.01 (very gentle near center)
+    // input 0.5 → output 0.25 (moderate)
+    // input 1.0 → output 1.0 (full lock)
+    return Math.sign(value) * Math.pow(Math.abs(value), exponent);
+}
+
+function processSteeringLocally(rawAngle) {
+    const calibrated = rawAngle - state.calibrationOffset;
 
     if (state.previousFilteredGamma === null) {
         state.previousFilteredGamma = calibrated;
@@ -141,14 +151,20 @@ function processSteeringLocally(rawGamma) {
     const filtered = FILTER_ALPHA * calibrated + (1 - FILTER_ALPHA) * state.previousFilteredGamma;
     state.previousFilteredGamma = filtered;
 
+    // Normalize to -1..+1 range
     let normalized = filtered / MAX_ANGLE;
     normalized = Math.max(-1, Math.min(1, normalized));
 
+    // Dead zone
     if (Math.abs(normalized) <= DEAD_ZONE) {
         normalized = 0;
     }
 
-    let scaled = normalized * state.sensitivity;
+    // Progressive curve: gentle near center, responsive at extremes
+    let curved = applyProgressiveCurve(normalized, STEERING_EXPONENT);
+
+    // Apply sensitivity
+    let scaled = curved * state.sensitivity;
     scaled = Math.max(-1, Math.min(1, scaled));
 
     return { axisValue: scaled, filteredAngle: filtered };
