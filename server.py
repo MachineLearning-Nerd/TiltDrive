@@ -87,11 +87,20 @@ async def browser_ws_handler(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
+async def snippet_handler(_request: web.Request) -> web.Response:
+    snippet_path = Path("gamepad_spoof.js")
+    if snippet_path.exists():
+        text = snippet_path.read_text()
+        return web.Response(text=text, content_type="application/javascript")
+    return web.Response(text="// snippet not found", status=404)
+
+
 def create_app(static_path: str = "static") -> web.Application:
     app = web.Application()
     app.router.add_get("/health", health_handler)
     app.router.add_get("/ws/phone", phone_ws_handler)
     app.router.add_get("/ws/browser", browser_ws_handler)
+    app.router.add_get("/snippet", snippet_handler)
     static_dir = Path(static_path) / "phone"
     app.router.add_static("/static", Path(static_path))
     async def index_handler(_request: web.Request) -> web.FileResponse:
@@ -127,6 +136,8 @@ def main():
     print(f"  Health check:      {scheme}://{local_ip}:{args.port}/health")
     print(f"  Phone WebSocket:   wss://{local_ip}:{args.port}/ws/phone")
     print(f"  Browser WebSocket: wss://{local_ip}:{args.port}/ws/browser")
+    print(f"\n  Gamepad snippet:   {scheme}://{local_ip}:{args.port}/snippet")
+    print(f"  (Open that URL, copy all, paste into Slow Roads console)")
     print(f"\n  Open the phone URL on your Android device.")
     print("=" * 60 + "\n")
 
