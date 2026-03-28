@@ -1,6 +1,7 @@
 # server.py
 """HTTPS + WebSocket server for phone-to-browser steering input relay."""
 import argparse
+import json
 import logging
 import ssl
 from pathlib import Path
@@ -29,12 +30,37 @@ async def phone_ws_handler(request: web.Request) -> web.WebSocketResponse:
     await ws.prepare(request)
     phone_clients.add(ws)
     logger.info("Phone connected. Total phones: %d", len(phone_clients))
+
     try:
         async for msg in ws:
             if msg.type == web.WSMsgType.TEXT:
-                # Relay to all browser clients
-                for browser_ws in browser_clients:
-                    await browser_ws.send_str(msg.data)
+                if msg.data == "ping":
+                    await ws.send_str("pong")
+                    continue
+
+                try:
+                    data = json.loads(msg.data)
+                except json.JSONDecodeError:
+                    continue
+
+                if data.get("type") == "orientation":
+                    relay_data = json.dumps({
+                        "type": "orientation",
+                        "steering": data.get("steering", 0),
+                        "rawBeta": data.get("rawBeta", 0),
+                    })
+                    for browser_ws in browser_clients:
+                        await browser_ws.send_str(relay_data)
+
+                elif data.get("type") == "button":
+                    relay_data = json.dumps({
+                        "type": "button",
+                        "name": data.get("name"),
+                        "pressed": data.get("pressed", False),
+                    })
+                    for browser_ws in browser_clients:
+                        await browser_ws.send_str(relay_data)
+
             elif msg.type == web.WSMsgType.ERROR:
                 logger.error("Phone WS error: %s", ws.exception())
     finally:
