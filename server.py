@@ -141,6 +141,20 @@ def main():
     print(f"\n  Open the phone URL on your Android device.")
     print("=" * 60 + "\n")
 
+    # Try to copy snippet to clipboard on macOS
+    snippet_path = Path("gamepad_spoof.js")
+    if snippet_path.exists():
+        import subprocess
+        try:
+            subprocess.run(
+                ["pbcopy"],
+                input=snippet_path.read_bytes(),
+                check=True,
+            )
+            print("  Gamepad snippet copied to clipboard! Just paste in console.\n")
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            print(f"  Copy snippet from: {scheme}://{local_ip}:{args.port}/snippet\n")
+
     web.run_app(app, host="0.0.0.0", port=args.port, ssl_context=ssl_context)
 
 
