@@ -1,7 +1,7 @@
 (function() {
     "use strict";
 
-    const WS_URL = "wss://" + location.hostname + ":8443/ws/browser";
+    const WS_URL = "wss://{{SERVER_HOST}}:{{SERVER_PORT}}/ws/browser";
 
     const virtualGamepad = {
         id: "Virtual Steering Wheel (Phone Gyroscope)",

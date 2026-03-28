@@ -87,10 +87,14 @@ async def browser_ws_handler(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
-async def snippet_handler(_request: web.Request) -> web.Response:
+async def snippet_handler(request: web.Request) -> web.Response:
     snippet_path = Path("gamepad_spoof.js")
     if snippet_path.exists():
+        local_ip = get_local_ip()
+        port = request.app["server_port"]
         text = snippet_path.read_text()
+        text = text.replace("{{SERVER_HOST}}", local_ip)
+        text = text.replace("{{SERVER_PORT}}", str(port))
         return web.Response(text=text, content_type="application/javascript")
     return web.Response(text="// snippet not found", status=404)
 
@@ -129,6 +133,7 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     app = create_app()
+    app["server_port"] = args.port
     local_ip = get_local_ip()
 
     ssl_context = None
@@ -151,14 +156,17 @@ def main():
     print(f"\n  Open the phone URL on your Android device.")
     print("=" * 60 + "\n")
 
-    # Try to copy snippet to clipboard on macOS
+    # Try to copy snippet (with resolved IP) to clipboard on macOS
     snippet_path = Path("gamepad_spoof.js")
     if snippet_path.exists():
         import subprocess
+        snippet_text = snippet_path.read_text()
+        snippet_text = snippet_text.replace("{{SERVER_HOST}}", local_ip)
+        snippet_text = snippet_text.replace("{{SERVER_PORT}}", str(args.port))
         try:
             subprocess.run(
                 ["pbcopy"],
-                input=snippet_path.read_bytes(),
+                input=snippet_text.encode(),
                 check=True,
             )
             print("  Gamepad snippet copied to clipboard! Just paste in console.\n")
