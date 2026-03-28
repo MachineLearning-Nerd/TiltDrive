@@ -95,8 +95,18 @@ async def snippet_handler(_request: web.Request) -> web.Response:
     return web.Response(text="// snippet not found", status=404)
 
 
+@web.middleware
+async def sensor_permissions_middleware(request: web.Request, handler):
+    """Add Permissions-Policy header to allow gyroscope/accelerometer on the page."""
+    response = await handler(request)
+    response.headers["Permissions-Policy"] = (
+        "accelerometer=(self), gyroscope=(self), magnetometer=(self)"
+    )
+    return response
+
+
 def create_app(static_path: str = "static") -> web.Application:
-    app = web.Application()
+    app = web.Application(middlewares=[sensor_permissions_middleware])
     app.router.add_get("/health", health_handler)
     app.router.add_get("/ws/phone", phone_ws_handler)
     app.router.add_get("/ws/browser", browser_ws_handler)

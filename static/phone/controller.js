@@ -158,57 +158,227 @@ function updateSteeringUI(axisValue) {
 
 let lastSendTime = 0;
 const SEND_INTERVAL = 16;
+let orientationEventCount = 0;
+let sensorMethod = "none";
 
-function handleOrientation(event) {
-    const gamma = event.gamma || 0;
-    const beta = event.beta || 0;
-    const alpha = event.alpha || 0;
+function handleOrientationData(gamma, beta, alpha) {
+    try {
+        orientationEventCount++;
+        const { axisValue, filteredAngle } = processSteeringLocally(gamma);
+        updateSteeringUI(axisValue);
 
-    const { axisValue, filteredAngle } = processSteeringLocally(gamma);
-    updateSteeringUI(axisValue);
+        const now = performance.now();
+        if (now - lastSendTime >= SEND_INTERVAL) {
+            lastSendTime = now;
+            send({
+                type: "orientation",
+                steering: axisValue,
+                rawGamma: gamma,
+                rawBeta: beta,
+            });
+        }
 
-    const now = performance.now();
-    if (now - lastSendTime >= SEND_INTERVAL) {
-        lastSendTime = now;
-        send({
-            type: "orientation",
-            steering: axisValue,
-            rawGamma: gamma,
-            rawBeta: beta,
-        });
+        lastRawGamma = gamma;
+        el.debugRaw.textContent = `#${orientationEventCount} [${sensorMethod}] g=${gamma.toFixed(1)} b=${beta.toFixed(1)} a=${alpha.toFixed(1)}`;
+        el.debugCalibrated.textContent = `Cal: ${(gamma - state.calibrationOffset).toFixed(1)}`;
+        el.debugFiltered.textContent = `Filt: ${filteredAngle.toFixed(1)} -> Axis: ${axisValue.toFixed(3)}`;
+    } catch (err) {
+        el.debugRaw.textContent = `ERROR: ${err.message}`;
     }
-
-    el.debugRaw.textContent = `Raw: a=${alpha.toFixed(1)} b=${beta.toFixed(1)} g=${gamma.toFixed(1)}`;
-    el.debugCalibrated.textContent = `Cal: ${(gamma - state.calibrationOffset).toFixed(1)}`;
-    el.debugFiltered.textContent = `Filt: ${filteredAngle.toFixed(1)} -> Axis: ${axisValue.toFixed(3)}`;
 }
 
-async function startGyroscope() {
-    if (typeof DeviceOrientationEvent.requestPermission === "function") {
+// --- Sensor Strategy: try multiple approaches ---
+
+// Strategy 1: DeviceOrientationEvent (classic API)
+function tryDeviceOrientation() {
+    return new Promise((resolve) => {
+        let received = 0;
+        function testHandler(event) {
+            received++;
+            if (received >= 3) {
+                // Continuous events confirmed — use this API
+                window.removeEventListener("deviceorientation", testHandler);
+                sensorMethod = "DeviceOrientation";
+                window.addEventListener("deviceorientation", (e) => {
+                    handleOrientationData(e.gamma || 0, e.beta || 0, e.alpha || 0);
+                });
+                resolve(true);
+            }
+        }
+        window.addEventListener("deviceorientation", testHandler);
+
+        // If we don't get 3 events in 2 seconds, this API isn't working
+        setTimeout(() => {
+            window.removeEventListener("deviceorientation", testHandler);
+            if (received < 3) resolve(false);
+        }, 2000);
+    });
+}
+
+// Strategy 2: Generic Sensor API (Gyroscope + Accelerometer)
+function tryGenericSensor() {
+    return new Promise(async (resolve) => {
+        if (!("Gyroscope" in window)) {
+            el.debugCalibrated.textContent = "Gyroscope API: not available";
+            resolve(false);
+            return;
+        }
+
         try {
-            const permission = await DeviceOrientationEvent.requestPermission();
-            if (permission !== "granted") {
+            // Check permissions
+            const perms = await Promise.all([
+                navigator.permissions.query({ name: "gyroscope" }),
+                navigator.permissions.query({ name: "accelerometer" }),
+            ]);
+            el.debugCalibrated.textContent = `Perms: gyro=${perms[0].state} accel=${perms[1].state}`;
+
+            if (perms.some(p => p.state === "denied")) {
+                resolve(false);
+                return;
+            }
+
+            const gyro = new Gyroscope({ frequency: 60 });
+            const accel = new Accelerometer({ frequency: 60 });
+
+            let gx = 0, gy = 0, gz = 0;
+            let ax = 0, ay = 0, az = 0;
+
+            accel.addEventListener("reading", () => {
+                ax = accel.x; ay = accel.y; az = accel.z;
+            });
+
+            gyro.addEventListener("reading", () => {
+                gx = gyro.x; gy = gyro.y; gz = gyro.z;
+
+                // Convert accelerometer readings to tilt angles (degrees)
+                // gamma = left/right tilt = atan2(ax, az) * 180/PI
+                // beta = front/back tilt = atan2(ay, az) * 180/PI
+                const gamma = Math.atan2(ax, Math.sqrt(ay * ay + az * az)) * (180 / Math.PI);
+                const beta = Math.atan2(ay, Math.sqrt(ax * ax + az * az)) * (180 / Math.PI);
+
+                handleOrientationData(gamma, beta, 0);
+            });
+
+            gyro.addEventListener("error", (e) => {
+                el.debugRaw.textContent = `Gyro error: ${e.error.message}`;
+                resolve(false);
+            });
+
+            accel.start();
+            gyro.start();
+            sensorMethod = "GenericSensor";
+
+            // Verify we get data
+            setTimeout(() => {
+                if (orientationEventCount > 0) {
+                    resolve(true);
+                } else {
+                    gyro.stop();
+                    accel.stop();
+                    resolve(false);
+                }
+            }, 1500);
+        } catch (err) {
+            el.debugCalibrated.textContent = `Sensor error: ${err.message}`;
+            resolve(false);
+        }
+    });
+}
+
+// Strategy 3: DeviceMotionEvent fallback
+function tryDeviceMotion() {
+    return new Promise((resolve) => {
+        if (!("DeviceMotionEvent" in window)) {
+            resolve(false);
+            return;
+        }
+
+        let received = 0;
+        function testHandler(event) {
+            received++;
+            if (received >= 3) {
+                window.removeEventListener("devicemotion", testHandler);
+                sensorMethod = "DeviceMotion";
+                window.addEventListener("devicemotion", (e) => {
+                    const ag = e.accelerationIncludingGravity;
+                    if (!ag) return;
+                    const gamma = Math.atan2(ag.x, Math.sqrt(ag.y * ag.y + ag.z * ag.z)) * (180 / Math.PI);
+                    const beta = Math.atan2(ag.y, Math.sqrt(ag.x * ag.x + ag.z * ag.z)) * (180 / Math.PI);
+                    handleOrientationData(gamma, beta, 0);
+                });
+                resolve(true);
+            }
+        }
+        window.addEventListener("devicemotion", testHandler);
+        setTimeout(() => {
+            window.removeEventListener("devicemotion", testHandler);
+            if (received < 3) resolve(false);
+        }, 2000);
+    });
+}
+
+// --- Sensor Initialization (called on user gesture) ---
+let sensorsStarted = false;
+
+async function startSensors() {
+    if (sensorsStarted) return;
+    sensorsStarted = true;
+
+    el.calibrationStatus.textContent = "Starting sensors...";
+    el.debugRaw.textContent = `Secure: ${window.isSecureContext} | DevOrientation: ${"DeviceOrientationEvent" in window} | Gyroscope: ${"Gyroscope" in window}`;
+
+    // iOS permission request (must be in user gesture handler)
+    if (typeof DeviceOrientationEvent?.requestPermission === "function") {
+        try {
+            const perm = await DeviceOrientationEvent.requestPermission();
+            if (perm !== "granted") {
                 el.calibrationStatus.textContent = "Sensor permission denied!";
                 return;
             }
         } catch (err) {
             el.calibrationStatus.textContent = `Permission error: ${err.message}`;
-            return;
         }
     }
 
-    window.addEventListener("deviceorientation", handleOrientation);
-    el.calibrationStatus.textContent = "Sensors active — please calibrate";
+    // Try strategies in order
+    el.calibrationStatus.textContent = "Trying DeviceOrientation...";
+    if (await tryDeviceOrientation()) {
+        el.calibrationStatus.textContent = `Sensors OK [DeviceOrientation] — tilt to steer!`;
+        return;
+    }
+
+    orientationEventCount = 0;
+    el.calibrationStatus.textContent = "Trying Generic Sensor API...";
+    if (await tryGenericSensor()) {
+        el.calibrationStatus.textContent = `Sensors OK [GenericSensor] — tilt to steer!`;
+        return;
+    }
+
+    orientationEventCount = 0;
+    el.calibrationStatus.textContent = "Trying DeviceMotion...";
+    if (await tryDeviceMotion()) {
+        el.calibrationStatus.textContent = `Sensors OK [DeviceMotion] — tilt to steer!`;
+        return;
+    }
+
+    // All failed
+    el.calibrationStatus.textContent = "All sensor methods failed! Check Chrome > Settings > Site Settings > Motion sensors";
+    el.debugFiltered.textContent = "Also try: chrome://flags/#enable-generic-sensor-extra-classes";
 }
 
-// --- Calibration ---
+// --- Calibration (also triggers sensor start on first tap) ---
 let lastRawGamma = 0;
 
-window.addEventListener("deviceorientation", (e) => {
-    lastRawGamma = e.gamma || 0;
-});
-
 el.btnCalibrate.addEventListener("click", () => {
+    // First tap: start sensors (user gesture required by Chrome)
+    if (!sensorsStarted) {
+        startSensors();
+        el.btnCalibrate.textContent = "CALIBRATE";
+        el.calibrationStatus.textContent = "Sensors starting... tap CALIBRATE again once values move";
+        return;
+    }
+
+    // Subsequent taps: calibrate
     state.calibrationOffset = lastRawGamma;
     state.isCalibrated = true;
     state.previousFilteredGamma = null;
@@ -265,5 +435,6 @@ document.addEventListener("visibilitychange", () => {
 
 // --- Boot ---
 connectWebSocket();
-startGyroscope();
 requestWakeLock();
+el.calibrationStatus.textContent = "Tap CALIBRATE to start sensors";
+el.btnCalibrate.textContent = "START SENSORS";
