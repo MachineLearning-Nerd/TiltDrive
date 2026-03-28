@@ -160,14 +160,17 @@ function processSteeringLocally(rawAngle) {
         normalized = 0;
     }
 
-    // Progressive curve: gentle near center, responsive at extremes
-    let curved = applyProgressiveCurve(normalized, STEERING_EXPONENT);
+    // Sensitivity controls the curve exponent, NOT the output cap
+    // Low sensitivity (0.05) → high exponent (4.0) = very gentle near center
+    // High sensitivity (2.0) → low exponent (1.0) = linear, very responsive
+    // Full tilt ALWAYS reaches full lock regardless of sensitivity
+    const t = (state.sensitivity - 0.05) / (2.0 - 0.05);
+    const effectiveExponent = 4.0 - t * 3.0; // maps to 4.0 → 1.0
 
-    // Apply sensitivity
-    let scaled = curved * state.sensitivity;
-    scaled = Math.max(-1, Math.min(1, scaled));
+    let curved = applyProgressiveCurve(normalized, effectiveExponent);
+    curved = Math.max(-1, Math.min(1, curved));
 
-    return { axisValue: scaled, filteredAngle: filtered };
+    return { axisValue: curved, filteredAngle: filtered };
 }
 
 function updateSteeringUI(axisValue) {
