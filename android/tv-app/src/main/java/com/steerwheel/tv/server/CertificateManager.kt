@@ -1,6 +1,6 @@
 package com.steerwheel.tv.server
 
-import io.ktor.network.tls.certificates.*
+import io.ktor.network.tls.certificates.generateCertificate
 import java.io.File
 import java.security.KeyStore
 
@@ -13,15 +13,11 @@ object CertificateManager {
                 load(file.inputStream(), password.toCharArray())
             }
         }
-        val keyStore = buildKeyStore {
-            certificate(KEY_ALIAS) {
-                hash = io.ktor.network.tls.certificates.HashAlgorithm.SHA256
-                sign = io.ktor.network.tls.certificates.SignAlgorithm.RSA
-                keySizeInBits = 2048
-                password = password
-            }
-        }
-        keyStore.saveToFile(file, password)
-        return keyStore
+        return generateCertificate(
+            file = file,
+            keyAlias = KEY_ALIAS,
+            keyPassword = password,
+            jksPassword = password,
+        )
     }
 }
